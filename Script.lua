@@ -11,7 +11,8 @@ local Settings = {
     MaxDistance = 1500,
     TargetFPS = 120,
     Chams = true,
-    BoxOutline = true,
+    BodyOutline = true,
+    BoxOutline = false,
     CornerBox = true,
     Skeleton = true,
     Tracer = true,
@@ -19,11 +20,21 @@ local Settings = {
     WalkSpeed = 16,
     JumpPower = 50,
     Noclip = false,
-    EnemyColor = Color3.fromRGB(255, 65, 65),
+    ColorR = 255,
+    ColorG = 65,
+    ColorB = 65,
     TeamColor = Color3.fromRGB(65, 255, 130),
     HighlightFillTransparency = 0.45,
     HighlightOutlineTransparency = 0
 }
+
+local function getActiveColor()
+    return Color3.fromRGB(
+        math.clamp(Settings.ColorR, 0, 255),
+        math.clamp(Settings.ColorG, 0, 255),
+        math.clamp(Settings.ColorB, 0, 255)
+    )
+end
 
 local ESPObjects = {}
 local SavedCollisions = {}
@@ -171,8 +182,9 @@ local function removeESP(player)
     ESPObjects[player] = nil
 end
 
-local function updateHighlight(character, data, color, show)
-    if not show then
+local function updateHighlight(character, data, color, showChams, showBodyOutline)
+    local active = showChams or showBodyOutline
+    if not active then
         if data.Highlight then
             pcall(function() data.Highlight.Enabled = false end)
         end
@@ -182,7 +194,7 @@ local function updateHighlight(character, data, color, show)
     if not data.Highlight or not data.Highlight.Parent then
         local ok, hl = pcall(function()
             local h = Instance.new("Highlight")
-            h.Name = "RayfieldESP_Chams"
+            h.Name = "RayfieldESP_Body"
             h.Adornee = character
             local parentTarget = CoreGui
             pcall(function()
@@ -204,8 +216,18 @@ local function updateHighlight(character, data, color, show)
             data.Highlight.Enabled = true
             data.Highlight.FillColor = color
             data.Highlight.OutlineColor = color
-            data.Highlight.FillTransparency = Settings.HighlightFillTransparency
-            data.Highlight.OutlineTransparency = Settings.HighlightOutlineTransparency
+
+            if showChams then
+                data.Highlight.FillTransparency = Settings.HighlightFillTransparency
+            else
+                data.Highlight.FillTransparency = 1
+            end
+
+            if showBodyOutline then
+                data.Highlight.OutlineTransparency = 0
+            else
+                data.Highlight.OutlineTransparency = 1
+            end
         end)
     end
 end
@@ -283,20 +305,20 @@ MainTab:CreateToggle({
 })
 
 MainTab:CreateToggle({
-    Name = "Chams (Full Body)",
-    CurrentValue = Settings.Chams,
-    Flag = "ChamsToggle",
+    Name = "Body Outline (Character Border)",
+    CurrentValue = Settings.BodyOutline,
+    Flag = "BodyOutlineToggle",
     Callback = function(Value)
-        Settings.Chams = Value
+        Settings.BodyOutline = Value
     end
 })
 
 MainTab:CreateToggle({
-    Name = "Box Outline",
-    CurrentValue = Settings.BoxOutline,
-    Flag = "BoxToggle",
+    Name = "Chams (Full Body Fill)",
+    CurrentValue = Settings.Chams,
+    Flag = "ChamsToggle",
     Callback = function(Value)
-        Settings.BoxOutline = Value
+        Settings.Chams = Value
     end
 })
 
@@ -306,6 +328,15 @@ MainTab:CreateToggle({
     Flag = "CornerToggle",
     Callback = function(Value)
         Settings.CornerBox = Value
+    end
+})
+
+MainTab:CreateToggle({
+    Name = "2D Box Outline",
+    CurrentValue = Settings.BoxOutline,
+    Flag = "BoxToggle",
+    Callback = function(Value)
+        Settings.BoxOutline = Value
     end
 })
 
@@ -357,6 +388,79 @@ MainTab:CreateSlider({
     Flag = "FPSCapSlider",
     Callback = function(Value)
         applyFPS(Value)
+    end
+})
+
+local ColorTab = Window:CreateTab("Colors", 4483362458)
+
+ColorTab:CreateSlider({
+    Name = "Red (R)",
+    Range = {0, 255},
+    Increment = 1,
+    Suffix = "",
+    CurrentValue = Settings.ColorR,
+    Flag = "ColorRSlider",
+    Callback = function(Value)
+        Settings.ColorR = Value
+    end
+})
+
+ColorTab:CreateSlider({
+    Name = "Green (G)",
+    Range = {0, 255},
+    Increment = 1,
+    Suffix = "",
+    CurrentValue = Settings.ColorG,
+    Flag = "ColorGSlider",
+    Callback = function(Value)
+        Settings.ColorG = Value
+    end
+})
+
+ColorTab:CreateSlider({
+    Name = "Blue (B)",
+    Range = {0, 255},
+    Increment = 1,
+    Suffix = "",
+    CurrentValue = Settings.ColorB,
+    Flag = "ColorBSlider",
+    Callback = function(Value)
+        Settings.ColorB = Value
+    end
+})
+
+ColorTab:CreateButton({
+    Name = "Preset: Red",
+    Callback = function()
+        Settings.ColorR, Settings.ColorG, Settings.ColorB = 255, 50, 50
+    end
+})
+
+ColorTab:CreateButton({
+    Name = "Preset: Cyan",
+    Callback = function()
+        Settings.ColorR, Settings.ColorG, Settings.ColorB = 0, 240, 255
+    end
+})
+
+ColorTab:CreateButton({
+    Name = "Preset: Green",
+    Callback = function()
+        Settings.ColorR, Settings.ColorG, Settings.ColorB = 50, 255, 120
+    end
+})
+
+ColorTab:CreateButton({
+    Name = "Preset: Yellow",
+    Callback = function()
+        Settings.ColorR, Settings.ColorG, Settings.ColorB = 255, 225, 45
+    end
+})
+
+ColorTab:CreateButton({
+    Name = "Preset: Purple",
+    Callback = function()
+        Settings.ColorR, Settings.ColorG, Settings.ColorB = 185, 70, 255
     end
 })
 
@@ -437,6 +541,7 @@ RunService.RenderStepped:Connect(function()
 
     local myChar = LocalPlayer.Character
     local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+    local customColor = getActiveColor()
 
     for player, data in pairs(ESPObjects) do
         if not Settings.Enabled then
@@ -465,8 +570,8 @@ RunService.RenderStepped:Connect(function()
             continue
         end
 
-        local color = (LocalPlayer.Team and player.Team == LocalPlayer.Team) and Settings.TeamColor or Settings.EnemyColor
-        updateHighlight(char, data, color, Settings.Chams)
+        local color = (LocalPlayer.Team and player.Team == LocalPlayer.Team) and Settings.TeamColor or customColor
+        updateHighlight(char, data, color, Settings.Chams, Settings.BodyOutline)
 
         local rootPos, onScreen = Camera:WorldToViewportPoint(root.Position)
         if not onScreen then
