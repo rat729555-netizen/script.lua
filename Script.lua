@@ -12,7 +12,7 @@ local Settings = {
     TargetFPS = 120,
     Chams = true,
     BodyOutline = true,
-    BoxOutline = false,
+    BoxOutline = true,
     CornerBox = true,
     Skeleton = true,
     Tracer = true,
@@ -23,12 +23,13 @@ local Settings = {
     ColorR = 255,
     ColorG = 65,
     ColorB = 65,
+    EnemyColor = Color3.fromRGB(255, 65, 65),
     TeamColor = Color3.fromRGB(65, 255, 130),
     HighlightFillTransparency = 0.45,
     HighlightOutlineTransparency = 0
 }
 
-local function getActiveColor()
+local function getCustomColor()
     return Color3.fromRGB(
         math.clamp(Settings.ColorR, 0, 255),
         math.clamp(Settings.ColorG, 0, 255),
@@ -183,8 +184,7 @@ local function removeESP(player)
 end
 
 local function updateHighlight(character, data, color, showChams, showBodyOutline)
-    local active = showChams or showBodyOutline
-    if not active then
+    if not showChams and not showBodyOutline then
         if data.Highlight then
             pcall(function() data.Highlight.Enabled = false end)
         end
@@ -194,7 +194,7 @@ local function updateHighlight(character, data, color, showChams, showBodyOutlin
     if not data.Highlight or not data.Highlight.Parent then
         local ok, hl = pcall(function()
             local h = Instance.new("Highlight")
-            h.Name = "RayfieldESP_Body"
+            h.Name = "RayfieldESP_Chams"
             h.Adornee = character
             local parentTarget = CoreGui
             pcall(function()
@@ -216,18 +216,8 @@ local function updateHighlight(character, data, color, showChams, showBodyOutlin
             data.Highlight.Enabled = true
             data.Highlight.FillColor = color
             data.Highlight.OutlineColor = color
-
-            if showChams then
-                data.Highlight.FillTransparency = Settings.HighlightFillTransparency
-            else
-                data.Highlight.FillTransparency = 1
-            end
-
-            if showBodyOutline then
-                data.Highlight.OutlineTransparency = 0
-            else
-                data.Highlight.OutlineTransparency = 1
-            end
+            data.Highlight.FillTransparency = showChams and Settings.HighlightFillTransparency or 1
+            data.Highlight.OutlineTransparency = showBodyOutline and Settings.HighlightOutlineTransparency or 1
         end)
     end
 end
@@ -305,7 +295,16 @@ MainTab:CreateToggle({
 })
 
 MainTab:CreateToggle({
-    Name = "Body Outline (Character Border)",
+    Name = "Chams (Full Body)",
+    CurrentValue = Settings.Chams,
+    Flag = "ChamsToggle",
+    Callback = function(Value)
+        Settings.Chams = Value
+    end
+})
+
+MainTab:CreateToggle({
+    Name = "Body Outline",
     CurrentValue = Settings.BodyOutline,
     Flag = "BodyOutlineToggle",
     Callback = function(Value)
@@ -314,11 +313,11 @@ MainTab:CreateToggle({
 })
 
 MainTab:CreateToggle({
-    Name = "Chams (Full Body Fill)",
-    CurrentValue = Settings.Chams,
-    Flag = "ChamsToggle",
+    Name = "Box Outline",
+    CurrentValue = Settings.BoxOutline,
+    Flag = "BoxToggle",
     Callback = function(Value)
-        Settings.Chams = Value
+        Settings.BoxOutline = Value
     end
 })
 
@@ -328,15 +327,6 @@ MainTab:CreateToggle({
     Flag = "CornerToggle",
     Callback = function(Value)
         Settings.CornerBox = Value
-    end
-})
-
-MainTab:CreateToggle({
-    Name = "2D Box Outline",
-    CurrentValue = Settings.BoxOutline,
-    Flag = "BoxToggle",
-    Callback = function(Value)
-        Settings.BoxOutline = Value
     end
 })
 
@@ -432,7 +422,7 @@ ColorTab:CreateSlider({
 ColorTab:CreateButton({
     Name = "Preset: Red",
     Callback = function()
-        Settings.ColorR, Settings.ColorG, Settings.ColorB = 255, 50, 50
+        Settings.ColorR, Settings.ColorG, Settings.ColorB = 255, 65, 65
     end
 })
 
@@ -446,7 +436,7 @@ ColorTab:CreateButton({
 ColorTab:CreateButton({
     Name = "Preset: Green",
     Callback = function()
-        Settings.ColorR, Settings.ColorG, Settings.ColorB = 50, 255, 120
+        Settings.ColorR, Settings.ColorG, Settings.ColorB = 65, 255, 130
     end
 })
 
@@ -454,13 +444,6 @@ ColorTab:CreateButton({
     Name = "Preset: Yellow",
     Callback = function()
         Settings.ColorR, Settings.ColorG, Settings.ColorB = 255, 225, 45
-    end
-})
-
-ColorTab:CreateButton({
-    Name = "Preset: Purple",
-    Callback = function()
-        Settings.ColorR, Settings.ColorG, Settings.ColorB = 185, 70, 255
     end
 })
 
@@ -541,7 +524,7 @@ RunService.RenderStepped:Connect(function()
 
     local myChar = LocalPlayer.Character
     local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
-    local customColor = getActiveColor()
+    local activeColor = getCustomColor()
 
     for player, data in pairs(ESPObjects) do
         if not Settings.Enabled then
@@ -570,7 +553,7 @@ RunService.RenderStepped:Connect(function()
             continue
         end
 
-        local color = (LocalPlayer.Team and player.Team == LocalPlayer.Team) and Settings.TeamColor or customColor
+        local color = (LocalPlayer.Team and player.Team == LocalPlayer.Team) and Settings.TeamColor or activeColor
         updateHighlight(char, data, color, Settings.Chams, Settings.BodyOutline)
 
         local rootPos, onScreen = Camera:WorldToViewportPoint(root.Position)
