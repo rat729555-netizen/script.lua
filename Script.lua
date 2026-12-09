@@ -25,7 +25,7 @@ local Settings = {
     ColorB = 65,
     EnemyColor = Color3.fromRGB(255, 65, 65),
     TeamColor = Color3.fromRGB(65, 255, 130),
-    HighlightFillTransparency = 0.45,
+    HighlightFillTransparency = 0.72,
     HighlightOutlineTransparency = 0
 }
 
@@ -121,7 +121,7 @@ local function createSkeletonLines()
     for _ = 1, 14 do
         local line = newDrawing("Line", {
             Visible = false,
-            Thickness = 1.5,
+            Thickness = 1,
             Transparency = 1
         })
         if line then
@@ -138,19 +138,19 @@ local function createESP(player)
 
     local boxLines = {}
     for _ = 1, 4 do
-        local l = newDrawing("Line", { Visible = false, Thickness = 1.5, Transparency = 1 })
+        local l = newDrawing("Line", { Visible = false, Thickness = 1, Transparency = 1 })
         if l then table.insert(boxLines, l) end
     end
 
     local cornerLines = {}
     for _ = 1, 8 do
-        local l = newDrawing("Line", { Visible = false, Thickness = 1.5, Transparency = 1 })
+        local l = newDrawing("Line", { Visible = false, Thickness = 1, Transparency = 1 })
         if l then table.insert(cornerLines, l) end
     end
 
     local tracerLine = newDrawing("Line", {
         Visible = false,
-        Thickness = 1.5,
+        Thickness = 1,
         Transparency = 1
     })
 
@@ -196,6 +196,7 @@ local function updateHighlight(character, data, color, showChams, showBodyOutlin
             local h = Instance.new("Highlight")
             h.Name = "RayfieldESP_Chams"
             h.Adornee = character
+            h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
             local parentTarget = CoreGui
             pcall(function()
                 if gethui then
@@ -213,6 +214,7 @@ local function updateHighlight(character, data, color, showChams, showBodyOutlin
     if data.Highlight then
         pcall(function()
             data.Highlight.Adornee = character
+            data.Highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
             data.Highlight.Enabled = true
             data.Highlight.FillColor = color
             data.Highlight.OutlineColor = color
@@ -568,7 +570,7 @@ RunService.RenderStepped:Connect(function()
         local topPos = Camera:WorldToViewportPoint((head.CFrame * CFrame.new(0, 0.8, 0)).Position)
         local bottomPos = Camera:WorldToViewportPoint((root.CFrame * CFrame.new(0, -3.2, 0)).Position)
 
-        local height = math.clamp(math.abs(bottomPos.Y - topPos.Y), 12, 1000)
+        local height = math.clamp(math.abs(bottomPos.Y - topPos.Y), 18, 1000)
         local width = height * 0.58
         local centerX = rootPos.X
         local topY = topPos.Y
