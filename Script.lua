@@ -20,13 +20,15 @@ local Settings = {
     WalkSpeed = 16,
     JumpPower = 50,
     Noclip = false,
-    ColorR = 65,
-    ColorG = 255,
+    ColorR = 255,
+    ColorG = 65,
     ColorB = 65,
     EnemyColor = Color3.fromRGB(255, 65, 65),
     TeamColor = Color3.fromRGB(65, 255, 130),
     HighlightFillTransparency = 0.72,
-    HighlightOutlineTransparency = 0
+    HighlightOutlineTransparency = 0,
+    ChamsDepthMode = Enum.HighlightDepthMode.AlwaysOnTop,
+    OutlineDepthMode = Enum.HighlightDepthMode.Occluded
 }
 
 local function getCustomColor()
@@ -159,7 +161,9 @@ local function createESP(player)
         Corners = cornerLines,
         Tracer = tracerLine,
         Skeleton = createSkeletonLines(),
-        Highlight = nil
+        Highlight = nil,
+        ChamsHighlight = nil,
+        OutlineHighlight = nil
     }
 end
 
@@ -170,6 +174,8 @@ local function hideESP(data)
     if data.Tracer then pcall(function() data.Tracer.Visible = false end) end
     for _, l in ipairs(data.Skeleton) do pcall(function() l.Visible = false end) end
     if data.Highlight then pcall(function() data.Highlight.Enabled = false end) end
+    if data.ChamsHighlight then pcall(function() data.ChamsHighlight.Enabled = false end) end
+    if data.OutlineHighlight then pcall(function() data.OutlineHighlight.Enabled = false end) end
 end
 
 local function removeESP(player)
@@ -180,46 +186,88 @@ local function removeESP(player)
     if data.Tracer then pcall(function() data.Tracer:Remove() end) end
     for _, l in ipairs(data.Skeleton) do pcall(function() l:Remove() end) end
     if data.Highlight then pcall(function() data.Highlight:Destroy() end) end
+    if data.ChamsHighlight then pcall(function() data.ChamsHighlight:Destroy() end) end
+    if data.OutlineHighlight then pcall(function() data.OutlineHighlight:Destroy() end) end
     ESPObjects[player] = nil
 end
 
-local function updateHighlight(character, data, color, showChams, showBodyOutline)
-    if not showChams and not showBodyOutline then
-        if data.Highlight then
-            pcall(function() data.Highlight.Enabled = false end)
+local function getParentTarget()
+    local parentTarget = CoreGui
+    pcall(function()
+        if gethui then
+            parentTarget = gethui()
         end
-        return
-    end
+    end)
+    return parentTarget
+end
 
-    if not data.Highlight or not data.Highlight.Parent then
+local function ensureHighlight(existing, name, character, depthMode)
+    if not existing or not existing.Parent then
         local ok, hl = pcall(function()
             local h = Instance.new("Highlight")
-            h.Name = "RayfieldESP_Chams"
+            h.Name = name
             h.Adornee = character
-            h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-            local parentTarget = CoreGui
-            pcall(function()
-                if gethui then
-                    parentTarget = gethui()
-                end
-            end)
-            h.Parent = parentTarget
+            h.DepthMode = depthMode
+            h.Parent = getParentTarget()
             return h
         end)
         if ok and hl then
-            data.Highlight = hl
+            existing = hl
         end
     end
+    return existing
+end
 
+local function updateHighlight(character, data, color, showChams, showBodyOutline)
     if data.Highlight then
         pcall(function()
-            data.Highlight.Adornee = character
-            data.Highlight.DepthMode = Enum.HighlightDepthMode.Default
-            data.Highlight.Enabled = true
-            data.Highlight.FillColor = color
-            data.Highlight.OutlineColor = color
-            data.Highlight.FillTransparency = showChams and Settings.HighlightFillTransparency or 1
-            data.Highlight.OutlineTransparency = showBodyOutline and Settings.HighlightOutlineTransparency or 1
+            data.Highlight.Enabled = false
+        end)
+    end
+
+    if showChams then
+        data.ChamsHighlight = ensureHighlight(
+            data.ChamsHighlight,
+            "RayfieldESP_ChamsFill",
+            character,
+            Settings.ChamsDepthMode
+        )
+        if data.ChamsHighlight then
+            pcall(function()
+                data.ChamsHighlight.Adornee = character
+                data.ChamsHighlight.DepthMode = Settings.ChamsDepthMode
+                data.ChamsHighlight.Enabled = true
+                data.ChamsHighlight.FillColor = color
+                data.ChamsHighlight.FillTransparency = Settings.HighlightFillTransparency
+                data.ChamsHighlight.OutlineTransparency = 1
+            end)
+        end
+    elseif data.ChamsHighlight then
+        pcall(function()
+            data.ChamsHighlight.Enabled = false
+        end)
+    end
+
+    if showBodyOutline then
+        data.OutlineHighlight = ensureHighlight(
+            data.OutlineHighlight,
+            "RayfieldESP_BodyOutline",
+            character,
+            Settings.OutlineDepthMode
+        )
+        if data.OutlineHighlight then
+            pcall(function()
+                data.OutlineHighlight.Adornee = character
+                data.OutlineHighlight.DepthMode = Settings.OutlineDepthMode
+                data.OutlineHighlight.Enabled = true
+                data.OutlineHighlight.OutlineColor = color
+                data.OutlineHighlight.FillTransparency = 1
+                data.OutlineHighlight.OutlineTransparency = Settings.HighlightOutlineTransparency
+            end)
+        end
+    elseif data.OutlineHighlight then
+        pcall(function()
+            data.OutlineHighlight.Enabled = false
         end)
     end
 end
@@ -622,7 +670,7 @@ RunService.RenderStepped:Connect(function()
             local pairsList = getSkeletonPairs(char)
             for idx, lineObj in ipairs(data.Skeleton) do
                 local pair = pairsList[idx]
-                if pair then
+                    if pair then
                     local pA = char:FindFirstChild(pair[1])
                     local pB = char:FindFirstChild(pair[2])
                     if pA and pB then
@@ -643,7 +691,5 @@ RunService.RenderStepped:Connect(function()
         else
             for _, l in ipairs(data.Skeleton) do
                 pcall(function() l.Visible = false end)
-            end
-        end
-    end
-end)
+                end
+                
