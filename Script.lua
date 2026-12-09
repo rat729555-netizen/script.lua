@@ -214,7 +214,7 @@ local function updateHighlight(character, data, color, showChams, showBodyOutlin
     if data.Highlight then
         pcall(function()
             data.Highlight.Adornee = character
-            data.Highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+            data.Highlight.DepthMode = Enum.HighlightDepthMode.Default
             data.Highlight.Enabled = true
             data.Highlight.FillColor = color
             data.Highlight.OutlineColor = color
