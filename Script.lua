@@ -2,6 +2,7 @@ local Rayfield = loadstring(game:HttpGet("https://sirius.menu/rayfield"))()
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
+local Lighting = game:GetService("Lighting")
 local CoreGui = game:GetService("CoreGui")
 local Camera = workspace.CurrentCamera
 local LocalPlayer = Players.LocalPlayer
@@ -17,19 +18,32 @@ local Settings = {
     Skeleton = true,
     Tracer = true,
     TeamCheck = false,
+    RemoveFog = false,
+    Fullbright = false,
     WalkSpeed = 16,
     JumpPower = 50,
     Noclip = false,
     ColorR = 255,
     ColorG = 65,
     ColorB = 65,
-    EnemyColor = Color3.fromRGB(255, 65, 65),
     TeamColor = Color3.fromRGB(65, 255, 130),
-    HighlightFillTransparency = 0.72,
-    HighlightOutlineTransparency = 0,
-    ChamsDepthMode = Enum.HighlightDepthMode.AlwaysOnTop,
-    OutlineDepthMode = Enum.HighlightDepthMode.Occluded
+    HighlightFillTransparency = 0.65,
+    HighlightOutlineTransparency = 0
 }
+
+local OriginalLighting = {
+    Brightness = Lighting.Brightness,
+    ClockTime = Lighting.ClockTime,
+    FogEnd = Lighting.FogEnd,
+    FogStart = Lighting.FogStart,
+    GlobalShadows = Lighting.GlobalShadows,
+    Ambient = Lighting.Ambient,
+    OutdoorAmbient = Lighting.OutdoorAmbient
+}
+
+local SavedAtmosphere = {}
+local ESPObjects = {}
+local SavedCollisions = {}
 
 local function getCustomColor()
     return Color3.fromRGB(
@@ -39,25 +53,57 @@ local function getCustomColor()
     )
 end
 
-local ESPObjects = {}
-local SavedCollisions = {}
-
-local function safeCall(fn, ...)
-    if type(fn) == "function" then
-        return pcall(fn, ...)
-    end
-end
-
 local function applyFPS(fps)
     Settings.TargetFPS = fps
-    if setfpscap then
-        safeCall(setfpscap, fps)
-    elseif set_fps_cap then
-        safeCall(set_fps_cap, fps)
+    if type(setfpscap) == "function" then
+        pcall(setfpscap, fps)
+    elseif type(set_fps_cap) == "function" then
+        pcall(set_fps_cap, fps)
     end
 end
 
 applyFPS(Settings.TargetFPS)
+
+local function updateWorldVisuals()
+    pcall(function()
+        if Settings.Fullbright then
+            Lighting.Brightness = 2.5
+            Lighting.ClockTime = 14
+            Lighting.GlobalShadows = false
+            Lighting.Ambient = Color3.fromRGB(200, 200, 200)
+            Lighting.OutdoorAmbient = Color3.fromRGB(200, 200, 200)
+        else
+            Lighting.Brightness = OriginalLighting.Brightness
+            Lighting.ClockTime = OriginalLighting.ClockTime
+            Lighting.GlobalShadows = OriginalLighting.GlobalShadows
+            Lighting.Ambient = OriginalLighting.Ambient
+            Lighting.OutdoorAmbient = OriginalLighting.OutdoorAmbient
+        end
+
+        if Settings.RemoveFog then
+            Lighting.FogStart = 0
+            Lighting.FogEnd = 100000
+            for _, obj in ipairs(Lighting:GetDescendants()) do
+                if obj:IsA("Atmosphere") then
+                    if SavedAtmosphere[obj] == nil then
+                        SavedAtmosphere[obj] = { Density = obj.Density, Haze = obj.Haze }
+                    end
+                    obj.Density = 0
+                    obj.Haze = 0
+                end
+            end
+        else
+            Lighting.FogStart = OriginalLighting.FogStart
+            Lighting.FogEnd = OriginalLighting.FogEnd
+            for obj, vals in pairs(SavedAtmosphere) do
+                if obj and obj.Parent then
+                    obj.Density = vals.Density
+                    obj.Haze = vals.Haze
+                end
+            end
+        end
+    end)
+end
 
 local function applyMovement(character)
     local humanoid = character and character:FindFirstChildOfClass("Humanoid")
@@ -65,9 +111,6 @@ local function applyMovement(character)
 
     pcall(function()
         humanoid.WalkSpeed = math.max(16, Settings.WalkSpeed)
-    end)
-
-    pcall(function()
         if humanoid.UseJumpPower then
             humanoid.JumpPower = math.max(50, Settings.JumpPower)
         else
@@ -123,7 +166,7 @@ local function createSkeletonLines()
     for _ = 1, 14 do
         local line = newDrawing("Line", {
             Visible = false,
-            Thickness = 1,
+            Thickness = 1.2,
             Transparency = 1
         })
         if line then
@@ -133,6 +176,16 @@ local function createSkeletonLines()
     return lines
 end
 
+local function getGuiParent()
+    local target = CoreGui
+    pcall(function()
+        if type(gethui) == "function" then
+            target = gethui()
+        end
+    end)
+    return target
+end
+
 local function createESP(player)
     if player == LocalPlayer or ESPObjects[player] then
         return
@@ -140,19 +193,19 @@ local function createESP(player)
 
     local boxLines = {}
     for _ = 1, 4 do
-        local l = newDrawing("Line", { Visible = false, Thickness = 1, Transparency = 1 })
+        local l = newDrawing("Line", { Visible = false, Thickness = 1.2, Transparency = 1 })
         if l then table.insert(boxLines, l) end
     end
 
     local cornerLines = {}
     for _ = 1, 8 do
-        local l = newDrawing("Line", { Visible = false, Thickness = 1, Transparency = 1 })
+        local l = newDrawing("Line", { Visible = false, Thickness = 1.5, Transparency = 1 })
         if l then table.insert(cornerLines, l) end
     end
 
     local tracerLine = newDrawing("Line", {
         Visible = false,
-        Thickness = 1,
+        Thickness = 1.2,
         Transparency = 1
     })
 
@@ -162,20 +215,25 @@ local function createESP(player)
         Tracer = tracerLine,
         Skeleton = createSkeletonLines(),
         Highlight = nil,
-        ChamsHighlight = nil,
-        OutlineHighlight = nil
+        LastChar = nil
     }
 end
 
-local function hideESP(data)
-    if not data then return end
+local function hide2D(data)
     for _, l in ipairs(data.Box) do pcall(function() l.Visible = false end) end
     for _, l in ipairs(data.Corners) do pcall(function() l.Visible = false end) end
     if data.Tracer then pcall(function() data.Tracer.Visible = false end) end
     for _, l in ipairs(data.Skeleton) do pcall(function() l.Visible = false end) end
-    if data.Highlight then pcall(function() data.Highlight.Enabled = false end) end
-    if data.ChamsHighlight then pcall(function() data.ChamsHighlight.Enabled = false end) end
-    if data.OutlineHighlight then pcall(function() data.OutlineHighlight.Enabled = false end) end
+end
+
+local function hideESP(data)
+    if not data then return end
+    hide2D(data)
+    if data.Highlight then
+        pcall(function()
+            data.Highlight.Enabled = false
+        end)
+    end
 end
 
 local function removeESP(player)
@@ -186,88 +244,44 @@ local function removeESP(player)
     if data.Tracer then pcall(function() data.Tracer:Remove() end) end
     for _, l in ipairs(data.Skeleton) do pcall(function() l:Remove() end) end
     if data.Highlight then pcall(function() data.Highlight:Destroy() end) end
-    if data.ChamsHighlight then pcall(function() data.ChamsHighlight:Destroy() end) end
-    if data.OutlineHighlight then pcall(function() data.OutlineHighlight:Destroy() end) end
     ESPObjects[player] = nil
 end
 
-local function getParentTarget()
-    local parentTarget = CoreGui
-    pcall(function()
-        if gethui then
-            parentTarget = gethui()
+local function updateHighlight(character, data, color, showChams, showBodyOutline)
+    if not showChams and not showBodyOutline then
+        if data.Highlight and data.Highlight.Enabled then
+            pcall(function() data.Highlight.Enabled = false end)
         end
-    end)
-    return parentTarget
-end
+        return
+    end
 
-local function ensureHighlight(existing, name, character, depthMode)
-    if not existing or not existing.Parent then
+    if not data.Highlight or not data.Highlight.Parent then
         local ok, hl = pcall(function()
             local h = Instance.new("Highlight")
-            h.Name = name
+            h.Name = "CleanESP_Highlight"
+            h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
             h.Adornee = character
-            h.DepthMode = depthMode
-            h.Parent = getParentTarget()
+            h.Parent = getGuiParent()
             return h
         end)
         if ok and hl then
-            existing = hl
+            data.Highlight = hl
+            data.LastChar = character
         end
     end
-    return existing
-end
 
-local function updateHighlight(character, data, color, showChams, showBodyOutline)
-    if data.Highlight then
+    local hl = data.Highlight
+    if hl then
         pcall(function()
-            data.Highlight.Enabled = false
-        end)
-    end
-
-    if showChams then
-        data.ChamsHighlight = ensureHighlight(
-            data.ChamsHighlight,
-            "RayfieldESP_ChamsFill",
-            character,
-            Settings.ChamsDepthMode
-        )
-        if data.ChamsHighlight then
-            pcall(function()
-                data.ChamsHighlight.Adornee = character
-                data.ChamsHighlight.DepthMode = Settings.ChamsDepthMode
-                data.ChamsHighlight.Enabled = true
-                data.ChamsHighlight.FillColor = color
-                data.ChamsHighlight.FillTransparency = Settings.HighlightFillTransparency
-                data.ChamsHighlight.OutlineTransparency = 1
-            end)
-        end
-    elseif data.ChamsHighlight then
-        pcall(function()
-            data.ChamsHighlight.Enabled = false
-        end)
-    end
-
-    if showBodyOutline then
-        data.OutlineHighlight = ensureHighlight(
-            data.OutlineHighlight,
-            "RayfieldESP_BodyOutline",
-            character,
-            Settings.OutlineDepthMode
-        )
-        if data.OutlineHighlight then
-            pcall(function()
-                data.OutlineHighlight.Adornee = character
-                data.OutlineHighlight.DepthMode = Settings.OutlineDepthMode
-                data.OutlineHighlight.Enabled = true
-                data.OutlineHighlight.OutlineColor = color
-                data.OutlineHighlight.FillTransparency = 1
-                data.OutlineHighlight.OutlineTransparency = Settings.HighlightOutlineTransparency
-            end)
-        end
-    elseif data.OutlineHighlight then
-        pcall(function()
-            data.OutlineHighlight.Enabled = false
+            if data.LastChar ~= character or hl.Adornee ~= character then
+                hl.Adornee = character
+                data.LastChar = character
+            end
+            hl.Enabled = true
+            hl.FillColor = color
+            hl.OutlineColor = color
+            hl.FillTransparency = showChams and Settings.HighlightFillTransparency or 1
+            hl.OutlineTransparency = showBodyOutline and Settings.HighlightOutlineTransparency or 1
         end)
     end
 end
@@ -319,15 +333,14 @@ local function drawLine(lineObj, p1, p2, color, visible)
 end
 
 local Window = Rayfield:CreateWindow({
-    Name = "ESP, Movement & FPS Hub",
-    LoadingTitle = "ESP, Movement & FPS Hub",
-    LoadingSubtitle = "Rayfield UI",
+    Name = "ESP, World & Movement Hub",
+    LoadingTitle = "ESP, World & Movement Hub",
+    LoadingSubtitle = "Clean Edition",
     ConfigurationSaving = {
         Enabled = false
     },
     KeySystem = false
 })
-
 local MainTab = Window:CreateTab("ESP", 4483362458)
 
 MainTab:CreateToggle({
@@ -428,6 +441,28 @@ MainTab:CreateSlider({
     Flag = "FPSCapSlider",
     Callback = function(Value)
         applyFPS(Value)
+    end
+})
+
+local WorldTab = Window:CreateTab("World / Visuals", 4483362458)
+
+WorldTab:CreateToggle({
+    Name = "Remove Fog (কুয়াশা রিমুভ)",
+    CurrentValue = Settings.RemoveFog,
+    Flag = "RemoveFogToggle",
+    Callback = function(Value)
+        Settings.RemoveFog = Value
+        updateWorldVisuals()
+    end
+})
+
+WorldTab:CreateToggle({
+    Name = "Fullbright / Day Mode (অন্ধকার দূর)",
+    CurrentValue = Settings.Fullbright,
+    Flag = "FullbrightToggle",
+    Callback = function(Value)
+        Settings.Fullbright = Value
+        updateWorldVisuals()
     end
 })
 
@@ -566,6 +601,10 @@ RunService.Stepped:Connect(function()
             end
         end
     end
+
+    if Settings.RemoveFog or Settings.Fullbright then
+        updateWorldVisuals()
+    end
 end)
 
 RunService.RenderStepped:Connect(function()
@@ -577,119 +616,94 @@ RunService.RenderStepped:Connect(function()
     local activeColor = getCustomColor()
 
     for player, data in pairs(ESPObjects) do
-        if not Settings.Enabled then
+        local isTeammate = (LocalPlayer.Team ~= nil and player.Team == LocalPlayer.Team)
+        if not Settings.Enabled or (Settings.TeamCheck and isTeammate) then
             hideESP(data)
-            continue
-        end
-
-        if Settings.TeamCheck and LocalPlayer.Team and player.Team == LocalPlayer.Team then
-            hideESP(data)
-            continue
-        end
-
-        local char = player.Character
-        local root = char and char:FindFirstChild("HumanoidRootPart")
-        local head = char and char:FindFirstChild("Head")
-        local humanoid = char and char:FindFirstChildOfClass("Humanoid")
-
-        if not char or not root or not head or not humanoid or humanoid.Health <= 0 then
-            hideESP(data)
-            continue
-        end
-
-        local dist = myRoot and (root.Position - myRoot.Position).Magnitude or (root.Position - Camera.CFrame.Position).Magnitude
-        if dist > Settings.MaxDistance then
-            hideESP(data)
-            continue
-        end
-
-        local color = (LocalPlayer.Team and player.Team == LocalPlayer.Team) and Settings.TeamColor or activeColor
-        updateHighlight(char, data, color, Settings.Chams, Settings.BodyOutline)
-
-        local rootPos, onScreen = Camera:WorldToViewportPoint(root.Position)
-        if not onScreen then
-            for _, l in ipairs(data.Box) do pcall(function() l.Visible = false end) end
-            for _, l in ipairs(data.Corners) do pcall(function() l.Visible = false end) end
-            if data.Tracer then pcall(function() data.Tracer.Visible = false end) end
-            for _, l in ipairs(data.Skeleton) do pcall(function() l.Visible = false end) end
-            continue
-        end
-
-        local topPos = Camera:WorldToViewportPoint((head.CFrame * CFrame.new(0, 0.8, 0)).Position)
-        local bottomPos = Camera:WorldToViewportPoint((root.CFrame * CFrame.new(0, -3.2, 0)).Position)
-
-        local height = math.clamp(math.abs(bottomPos.Y - topPos.Y), 18, 1000)
-        local width = height * 0.58
-        local centerX = rootPos.X
-        local topY = topPos.Y
-        local left = centerX - width / 2
-        local right = centerX + width / 2
-        local bottom = topY + height
-
-        if Settings.BoxOutline and #data.Box >= 4 then
-            local tl = Vector2.new(left, topY)
-            local tr = Vector2.new(right, topY)
-            local br = Vector2.new(right, bottom)
-            local bl = Vector2.new(left, bottom)
-            drawLine(data.Box[1], tl, tr, color, true)
-            drawLine(data.Box[2], tr, br, color, true)
-            drawLine(data.Box[3], br, bl, color, true)
-            drawLine(data.Box[4], bl, tl, color, true)
         else
-            for _, l in ipairs(data.Box) do pcall(function() l.Visible = false end) end
-        end
+            local char = player.Character
+            local root = char and char:FindFirstChild("HumanoidRootPart")
+            local head = char and char:FindFirstChild("Head")
+            local humanoid = char and char:FindFirstChildOfClass("Humanoid")
 
-        if Settings.CornerBox and #data.Corners >= 8 then
-            local cw = width * 0.25
-            local ch = height * 0.22
-
-            drawLine(data.Corners[1], Vector2.new(left, topY), Vector2.new(left + cw, topY), color, true)
-            drawLine(data.Corners[2], Vector2.new(left, topY), Vector2.new(left, topY + ch), color, true)
-
-            drawLine(data.Corners[3], Vector2.new(right, topY), Vector2.new(right - cw, topY), color, true)
-            drawLine(data.Corners[4], Vector2.new(right, topY), Vector2.new(right, topY + ch), color, true)
-
-            drawLine(data.Corners[5], Vector2.new(left, bottom), Vector2.new(left + cw, bottom), color, true)
-            drawLine(data.Corners[6], Vector2.new(left, bottom), Vector2.new(left, bottom - ch), color, true)
-
-            drawLine(data.Corners[7], Vector2.new(right, bottom), Vector2.new(right - cw, bottom), color, true)
-            drawLine(data.Corners[8], Vector2.new(right, bottom), Vector2.new(right, bottom - ch), color, true)
-        else
-            for _, l in ipairs(data.Corners) do pcall(function() l.Visible = false end) end
-        end
-
-        if Settings.Tracer and data.Tracer then
-            local origin = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y)
-            local target = Vector2.new(centerX, bottom)
-            drawLine(data.Tracer, origin, target, color, true)
-        elseif data.Tracer then
-            pcall(function() data.Tracer.Visible = false end)
-        end
-
-        if Settings.Skeleton then
-            local pairsList = getSkeletonPairs(char)
-            for idx, lineObj in ipairs(data.Skeleton) do
-                local pair = pairsList[idx]
-                    if pair then
-                    local pA = char:FindFirstChild(pair[1])
-                    local pB = char:FindFirstChild(pair[2])
-                    if pA and pB then
-                        local vA, okA = Camera:WorldToViewportPoint(pA.Position)
-                        local vB, okB = Camera:WorldToViewportPoint(pB.Position)
-                        if okA and okB then
-                            drawLine(lineObj, Vector2.new(vA.X, vA.Y), Vector2.new(vB.X, vB.Y), color, true)
-                        else
-                            drawLine(lineObj, Vector2.new(), Vector2.new(), color, false)
-                        end
-                    else
-                        drawLine(lineObj, Vector2.new(), Vector2.new(), color, false)
-                    end
+            if not char or not root or not head or not humanoid or humanoid.Health <= 0 then
+                hideESP(data)
+            else
+                local dist = myRoot and (root.Position - myRoot.Position).Magnitude or (root.Position - Camera.CFrame.Position).Magnitude
+                if dist > Settings.MaxDistance then
+                    hideESP(data)
                 else
-                    drawLine(lineObj, Vector2.new(), Vector2.new(), color, false)
+                    local color = isTeammate and Settings.TeamColor or activeColor
+                    updateHighlight(char, data, color, Settings.Chams, Settings.BodyOutline)
+
+                    local rootPos, onScreen = Camera:WorldToViewportPoint(root.Position)
+                    if not onScreen then
+                        hide2D(data)
+                    else
+                        local topPos = Camera:WorldToViewportPoint((head.CFrame * CFrame.new(0, 0.8, 0)).Position)
+                        local bottomPos = Camera:WorldToViewportPoint((root.CFrame * CFrame.new(0, -3.2, 0)).Position)
+
+                        local height = math.clamp(math.abs(bottomPos.Y - topPos.Y), 18, 1000)
+                        local width = height * 0.58
+                        local centerX = rootPos.X
+                        local topY = topPos.Y
+                        local left = centerX - width / 2
+                        local right = centerX + width / 2
+                        local bottom = topY + height
+
+                        if Settings.BoxOutline and #data.Box >= 4 then
+                            drawLine(data.Box[1], Vector2.new(left, topY), Vector2.new(right, topY), color, true)
+                            drawLine(data.Box[2], Vector2.new(right, topY), Vector2.new(right, bottom), color, true)
+                            drawLine(data.Box[3], Vector2.new(right, bottom), Vector2.new(left, bottom), color, true)
+                            drawLine(data.Box[4], Vector2.new(left, bottom), Vector2.new(left, topY), color, true)
+                        else
+                            for _, l in ipairs(data.Box) do pcall(function() l.Visible = false end) end
+                        end
+
+                        if Settings.CornerBox and #data.Corners >= 8 then
+                            local cw = width * 0.25
+                            local ch = height * 0.22
+                            drawLine(data.Corners[1], Vector2.new(left, topY), Vector2.new(left + cw, topY), color, true)
+                            drawLine(data.Corners[2], Vector2.new(left, topY), Vector2.new(left, topY + ch), color, true)
+                            drawLine(data.Corners[3], Vector2.new(right, topY), Vector2.new(right - cw, topY), color, true)
+                            drawLine(data.Corners[4], Vector2.new(right, topY), Vector2.new(right, topY + ch), color, true)
+                            drawLine(data.Corners[5], Vector2.new(left, bottom), Vector2.new(left + cw, bottom), color, true)
+                            drawLine(data.Corners[6], Vector2.new(left, bottom), Vector2.new(left, bottom - ch), color, true)
+                            drawLine(data.Corners[7], Vector2.new(right, bottom), Vector2.new(right - cw, bottom), color, true)
+                            drawLine(data.Corners[8], Vector2.new(right, bottom), Vector2.new(right, bottom - ch), color, true)
+                        else
+                            for _, l in ipairs(data.Corners) do pcall(function() l.Visible = false end) end
+                        end
+
+                        if Settings.Tracer and data.Tracer then
+                            drawLine(data.Tracer, Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y), Vector2.new(centerX, bottom), color, true)
+                        elseif data.Tracer then
+                            pcall(function() data.Tracer.Visible = false end)
+                        end
+
+                        if Settings.Skeleton then
+                            local pairsList = getSkeletonPairs(char)
+                            for idx, lineObj in ipairs(data.Skeleton) do
+                                local pair = pairsList[idx]
+                                local pA = pair and char:FindFirstChild(pair[1])
+                                local pB = pair and char:FindFirstChild(pair[2])
+                                if pA and pB then
+                                    local vA, okA = Camera:WorldToViewportPoint(pA.Position)
+                                    local vB, okB = Camera:WorldToViewportPoint(pB.Position)
+                                    if okA and okB then
+                                        drawLine(lineObj, Vector2.new(vA.X, vA.Y), Vector2.new(vB.X, vB.Y), color, true)
+                                    else
+                                        drawLine(lineObj, Vector2.new(), Vector2.new(), color, false)
+                                    end
+                                else
+                                    drawLine(lineObj, Vector2.new(), Vector2.new(), color, false)
+                                end
+                            end
+                        else
+                            for _, l in ipairs(data.Skeleton) do pcall(function() l.Visible = false end) end
+                        end
+                    end
                 end
             end
-        else
-            for _, l in ipairs(data.Skeleton) do
-                pcall(function() l.Visible = false end)
-                end
-                
+        end
+    end
+end)
